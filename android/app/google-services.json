@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "277195572426",
+    "project_id": "paybridge-alert",
+    "storage_bucket": "paybridge-alert.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:277195572426:android:b5dc3bdd0a4d1e867be033",
+        "android_client_info": {
+          "package_name": "com.example.paybridge_alert"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEfcp-e4w3sYcFlNT297Gr18ZYG39jS0E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
