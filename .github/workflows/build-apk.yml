@@ -28,14 +28,17 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Initialize Flutter project if pubspec.yaml is missing
-        run: |
-          if [ ! -f "pubspec.yaml" ]; then
-            flutter create . --org com.example --project-name paybridge_alert
-          fi
-
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Ensure Android v2 embedding
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            if ! grep -q "flutterEmbedding" "$MANIFEST"; then
+              sed -i 's/<\/application>/    <meta-data android:name="flutterEmbedding" android:value="2" \/>\n  <\/application>/' "$MANIFEST"
+            fi
+          fi
 
       - name: Build Release APK
         run: flutter build apk --release
