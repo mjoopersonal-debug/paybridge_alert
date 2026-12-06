@@ -37,6 +37,53 @@ jobs:
           flutter clean
           flutter pub get
 
+      - name: Generate lib/firebase_options.dart from google-services.json
+        run: |
+          python3 - << 'PY'
+          import json, os
+
+          gs_path = "android/app/google-services.json"
+          if not os.path.exists(gs_path):
+              raise FileNotFoundError("android/app/google-services.json missing")
+
+          with open(gs_path, "r") as f:
+              data = json.load(f)
+
+          project_info = data.get("project_info", {})
+          project_id = project_info.get("project_id", "")
+          storage_bucket = project_info.get("storage_bucket", "")
+
+          clients = data.get("client", [])
+          if not clients:
+              raise ValueError("No client entry found in google-services.json")
+
+          client = clients[0]
+          client_info = client.get("client_info", {})
+          app_id = client_info.get("mobilesdk_app_id", "")
+
+          api_keys = client.get("api_key", [])
+          api_key = api_keys[0].get("current_key", "") if api_keys else ""
+
+          dart_code = f"""import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
+
+          class DefaultFirebaseOptions {{
+            static const FirebaseOptions android = FirebaseOptions(
+              apiKey: '{api_key}',
+              appId: '{app_id}',
+              messagingSenderId: '0',
+              projectId: '{project_id}',
+              storageBucket: '{storage_bucket}',
+            );
+          }}
+          """
+
+          os.makedirs("lib", exist_ok=True)
+          with open("lib/firebase_options.dart", "w") as f:
+              f.write(dart_code)
+
+          print("Generated lib/firebase_options.dart for project:", project_id)
+          PY
+
       - name: Ensure AndroidManifest.xml with v2 embedding and listener
         run: |
           MANIFEST_DIR="android/app/src/main"
@@ -178,62 +225,6 @@ jobs:
               }
           }
           EOF
-
-      - name: Apply Google Services plugin for Firebase
-        run: |
-          python3 - << 'PY'
-          import os, re
-
-          if not os.path.exists("android/app/google-services.json"):
-              print("google-services.json not found")
-              exit(0)
-
-          # 1. Update settings.gradle or settings.gradle.kts
-          for path, line in [
-              ("android/settings.gradle.kts", '    id("com.google.gms.google-services") version "4.4.2" apply false\n'),
-              ("android/settings.gradle", '    id "com.google.gms.google-services" version "4.4.2" apply false\n'),
-          ]:
-              if os.path.exists(path):
-                  with open(path, "r") as f:
-                      content = f.read()
-                  if "com.google.gms.google-services" not in content:
-                      m = re.search(r"plugins\s*\{", content)
-                      if m:
-                          idx = m.end()
-                          content = content[:idx] + "\n" + line + content[idx:]
-                      else:
-                          content = 'plugins {\n' + line + '}\n' + content
-                      with open(path, "w") as f:
-                          f.write(content)
-                      print("Updated", path)
-
-          # 2. Update app/build.gradle.kts or app/build.gradle
-          kts_path = "android/app/build.gradle.kts"
-          groovy_path = "android/app/build.gradle"
-
-          if os.path.exists(kts_path):
-              with open(kts_path, "r") as f:
-                  content = f.read()
-              if "com.google.gms.google-services" not in content:
-                  m = re.search(r"plugins\s*\{", content)
-                  if m:
-                      idx = m.end()
-                      content = content[:idx] + '\n    id("com.google.gms.google-services")\n' + content[idx:]
-                  else:
-                      content = 'plugins {\n    id("com.google.gms.google-services")\n}\n' + content
-                  with open(kts_path, "w") as f:
-                      f.write(content)
-                  print("Updated", kts_path)
-
-          if os.path.exists(groovy_path):
-              with open(groovy_path, "r") as f:
-                  content = f.read()
-              if "com.google.gms.google-services" not in content:
-                  content = content + "\napply plugin: 'com.google.gms.google-services'\n"
-                  with open(groovy_path, "w") as f:
-                      f.write(content)
-                  print("Updated", groovy_path)
-          PY
 
       - name: Build Release APK
         run: flutter build apk --release
