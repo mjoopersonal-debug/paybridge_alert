@@ -106,38 +106,41 @@ jobs:
               private val eventChannelName = "com.paybridge.alert/stream"
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-                  super.configureFlutterEngine(flutterEngine)
+                  try {
+                      super.configureFlutterEngine(flutterEngine)
 
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, methodChannelName)
-                      .setMethodCallHandler { call, result ->
-                          when (call.method) {
-                              "isNotificationAccessEnabled" -> {
-                                  val enabledListeners = Settings.Secure.getString(
-                                      contentResolver,
-                                      "enabled_notification_listeners"
-                                  ) ?: ""
-                                  result.success(enabledListeners.contains(packageName))
+                      MethodChannel(flutterEngine.dartExecutor.binaryMessenger, methodChannelName)
+                          .setMethodCallHandler { call, result ->
+                              when (call.method) {
+                                  "isNotificationAccessEnabled" -> {
+                                      val enabledListeners = Settings.Secure.getString(
+                                          contentResolver,
+                                          "enabled_notification_listeners"
+                                      ) ?: ""
+                                      result.success(enabledListeners.contains(packageName))
+                                  }
+                                  "openNotificationAccessSettings" -> {
+                                      val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                      startActivity(intent)
+                                      result.success(true)
+                                  }
+                                  else -> result.notImplemented()
                               }
-                              "openNotificationAccessSettings" -> {
-                                  val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                  startActivity(intent)
-                                  result.success(true)
+                          }
+
+                      EventChannel(flutterEngine.dartExecutor.binaryMessenger, eventChannelName)
+                          .setStreamHandler(object : EventChannel.StreamHandler {
+                              override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                                  PhonePeNotificationListener.eventSink = events
                               }
-                              else -> result.notImplemented()
-                          }
-                      }
 
-                  EventChannel(flutterEngine.dartExecutor.binaryMessenger, eventChannelName)
-                      .setStreamHandler(object : EventChannel.StreamHandler {
-                          override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                              PhonePeNotificationListener.eventSink = events
-                          }
-
-                          override fun onCancel(arguments: Any?) {
-                              PhonePeNotificationListener.eventSink = null
-                          }
-                      })
+                              override fun onCancel(arguments: Any?) {
+                                  PhonePeNotificationListener.eventSink = null
+                              }
+                          })
+                  } catch (_: Exception) {
+                  }
               }
           }
           EOF
@@ -179,11 +182,18 @@ jobs:
       - name: Apply Google Services plugin for Firebase
         run: |
           if [ -f "android/app/google-services.json" ]; then
+            if [ -f "android/settings.gradle.kts" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle.kts; then
+              sed -i 's/plugins {/plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false/' android/settings.gradle.kts || true
+            fi
             if [ -f "android/settings.gradle" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle; then
               sed -i 's/plugins {/plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false/' android/settings.gradle || true
             fi
+
+            if [ -f "android/app/build.gradle.kts" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle.kts; then
+              echo 'plugins { id("com.google.gms.google-services") }' >> android/app/build.gradle.kts || true
+            fi
             if [ -f "android/app/build.gradle" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
-              echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+              echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle || true
             fi
           fi
 
