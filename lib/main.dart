@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'firebase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   String? initError;
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.android,
+    );
   } catch (e) {
     initError = e.toString();
   }
@@ -204,7 +207,7 @@ class _SenderScreenState extends State<SenderScreen> {
               child: const Text('Notification Access Settings തുറക്കുക'),
             ),
             const SizedBox(height: 24),
-            const Text('അവസാന സ്റ്റാറ്റസ്:', style: TextStyle(fontWeight: boldOrNormal)),
+            const Text('അവസാന സ്റ്റാറ്റസ്:', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(_lastStatus),
           ],
@@ -213,8 +216,6 @@ class _SenderScreenState extends State<SenderScreen> {
     );
   }
 }
-
-const FontWeight boldOrNormal = FontWeight.bold;
 
 class ReceiverScreen extends StatelessWidget {
   const ReceiverScreen({super.key});
