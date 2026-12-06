@@ -28,10 +28,11 @@ jobs:
           channel: 'stable'
           cache: false
 
-      - name: Clean old dependencies and cache
+      - name: Clean and ensure v2 Android project
         run: |
           rm -f pubspec.lock
           sed -i '/notification_listener_service/d' pubspec.yaml || true
+          flutter create --platforms=android .
           find android -name "MainActivity.java" -delete || true
           flutter clean
           flutter pub get
