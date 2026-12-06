@@ -37,6 +37,26 @@ jobs:
           fi
           flutter create --platforms=android .
           find android -name "MainActivity.java" -delete || true
+
+          python3 - << 'PY'
+          import os, re
+
+          for path in [
+              "android/settings.gradle.kts",
+              "android/settings.gradle",
+              "android/build.gradle.kts",
+              "android/build.gradle",
+          ]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      txt = f.read()
+                  txt = re.sub(r'(org\.jetbrains\.kotlin\.android["\']?\s*version\s*["\']?)[^"\']+', r'\g<1>1.9.22', txt)
+                  txt = re.sub(r'(ext\.kotlin_version\s*=\s*["\'])[^"\']+', r'\g<1>1.9.22', txt)
+                  with open(path, "w") as f:
+                      f.write(txt)
+                  print("Checked Kotlin version in:", path)
+          PY
+
           flutter clean
           flutter pub get
 
