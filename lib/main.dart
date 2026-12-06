@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:notification_listener_service/notification_listener_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -90,67 +90,79 @@ class SenderScreen extends StatefulWidget {
 }
 
 class _SenderScreenState extends State<SenderScreen> {
-  StreamSubscription<ServiceNotificationEvent>? _subscription;
+  static const MethodChannel _channel = MethodChannel('com.paybridge.alert/notifications');
+  static const EventChannel _eventChannel = EventChannel('com.paybridge.alert/stream');
+
+  StreamSubscription<dynamic>? _eventSub;
   bool _hasPermission = false;
   String _lastStatus = 'PhonePe നോട്ടിഫിക്കേഷനായി കാത്തിരിക്കുന്നു...';
 
   @override
   void initState() {
     super.initState();
-    _checkPermissionAndListen();
+    _initSender();
   }
 
-  Future<void> _checkPermissionAndListen() async {
-    final granted = await NotificationListenerService.isPermissionGranted();
-    setState(() => _hasPermission = granted);
+  Future<void> _initSender() async {
+    await _checkPermission(openSettingsIfMissing: true);
+    _startListening();
+  }
 
-    if (!granted) {
-      await NotificationListenerService.requestPermission();
-      final recheck = await NotificationListenerService.isPermissionGranted();
-      setState(() => _hasPermission = recheck);
+  Future<void> _checkPermission({required bool openSettingsIfMissing}) async {
+    try {
+      final granted = await _channel.invokeMethod<bool>('isNotificationAccessEnabled') ?? false;
+      if (mounted) setState(() => _hasPermission = granted);
+
+      if (!granted && openSettingsIfMissing) {
+        await _channel.invokeMethod('openNotificationAccessSettings');
+        final recheck = await _channel.invokeMethod<bool>('isNotificationAccessEnabled') ?? false;
+        if (mounted) setState(() => _hasPermission = recheck);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _lastStatus = 'Permission ചെക്ക് ചെയ്യാൻ കഴിഞ്ഞില്ല: $e');
     }
+  }
 
-    _subscription?.cancel();
-    _subscription = NotificationListenerService.notificationsStream.listen(
-      (event) async {
-        final pkg = event.packageName ?? '';
-        if (pkg != 'com.phonepe.app') return;
+  void _startListening() {
+    _eventSub?.cancel();
+    _eventSub = _eventChannel.receiveBroadcastStream().listen((rawEvent) async {
+      if (rawEvent is! Map) return;
 
-        final title = event.title ?? '';
-        final content = event.content ?? '';
-        final combined = '$title $content';
+      final pkg = (rawEvent['package'] ?? '').toString();
+      if (pkg != 'com.phonepe.app') return;
 
-        final isPayment = combined.contains('₹') ||
-            combined.toLowerCase().contains('money received') ||
-            combined.toLowerCase().contains('received');
+      final title = (rawEvent['title'] ?? '').toString();
+      final content = (rawEvent['content'] ?? '').toString();
+      final combined = '$title $content';
 
-        if (!isPayment) return;
+      final isPayment = combined.contains('₹') ||
+          combined.toLowerCase().contains('money received') ||
+          combined.toLowerCase().contains('received');
 
-        final docId = '${pkg}_${title}_${content}_${DateTime.now().millisecondsSinceEpoch ~/ 5000}'
-            .replaceAll(RegExp(r'[^\w\-]'), '_');
+      if (!isPayment) return;
 
-        await FirebaseFirestore.instance
-            .collection('payment_alerts')
-            .doc(docId)
-            .set({
-          'package': pkg,
-          'title': title,
-          'content': content,
-          'createdAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+      final docId = '${pkg}_${title}_${content}_${DateTime.now().millisecondsSinceEpoch ~/ 5000}'
+          .replaceAll(RegExp(r'[^\w\-]'), '_');
 
-        if (mounted) {
-          setState(() {
-            _lastStatus = 'അയച്ചു: $title — $content';
-          });
-        }
-      },
-    );
+      await FirebaseFirestore.instance
+          .collection('payment_alerts')
+          .doc(docId)
+          .set({
+        'package': pkg,
+        'title': title,
+        'content': content,
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (mounted) {
+        setState(() => _lastStatus = 'അയച്ചു: $title — $content');
+      }
+    });
   }
 
   @override
   void dispose() {
-    _subscription?.cancel();
+    _eventSub?.cancel();
     super.dispose();
   }
 
@@ -174,11 +186,11 @@ class _SenderScreenState extends State<SenderScreen> {
             ),
             const SizedBox(height: 12),
             ElevatedButton(
-              onPressed: _checkPermissionAndListen,
-              child: const Text('Permission പരിശോധിക്കുക / വീണ്ടും തുടങ്ങുക'),
+              onPressed: () => _checkPermission(openSettingsIfMissing: true),
+              child: const Text('Notification Access Settings തുറക്കുക'),
             ),
             const SizedBox(height: 24),
-            const Text('അവസാന സ്റ്റാറ്റസ്:', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('അവസാന സ്റ്റാറ്റസ്:', style: TextStyle(fontWeight: boldOrNormal)),
             const SizedBox(height: 8),
             Text(_lastStatus),
           ],
@@ -187,6 +199,8 @@ class _SenderScreenState extends State<SenderScreen> {
     );
   }
 }
+
+const FontWeight boldOrNormal = FontWeight.bold;
 
 class ReceiverScreen extends StatelessWidget {
   const ReceiverScreen({super.key});
