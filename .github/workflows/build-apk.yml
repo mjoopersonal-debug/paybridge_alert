@@ -181,26 +181,59 @@ jobs:
 
       - name: Apply Google Services plugin for Firebase
         run: |
-          if [ -f "android/app/google-services.json" ]; then
-            if [ -f "android/settings.gradle.kts" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle.kts; then
-              sed -i 's/plugins {/plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false/' android/settings.gradle.kts || true
-            fi
-            if [ -f "android/settings.gradle" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle; then
-              sed -i 's/plugins {/plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false/' android/settings.gradle || true
-            fi
+          python3 - << 'PY'
+          import os, re
 
-            if [ -f "android/app/build.gradle.kts" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle.kts; then
-              if grep -q "plugins {" android/app/build.gradle.kts; then
-                sed -i 's/plugins {/plugins {\n    id("com.google.gms.google-services")/' android/app/build.gradle.kts || true
-              else
-                printf '\nplugins {\n    id("com.google.gms.google-services")\n}\n' >> android/app/build.gradle.kts || true
-              fi
-            fi
+          if not os.path.exists("android/app/google-services.json"):
+              print("google-services.json not found")
+              exit(0)
 
-            if [ -f "android/app/build.gradle" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
-              echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle || true
-            fi
-          fi
+          # 1. Update settings.gradle or settings.gradle.kts
+          for path, line in [
+              ("android/settings.gradle.kts", '    id("com.google.gms.google-services") version "4.4.2" apply false\n'),
+              ("android/settings.gradle", '    id "com.google.gms.google-services" version "4.4.2" apply false\n'),
+          ]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      content = f.read()
+                  if "com.google.gms.google-services" not in content:
+                      m = re.search(r"plugins\s*\{", content)
+                      if m:
+                          idx = m.end()
+                          content = content[:idx] + "\n" + line + content[idx:]
+                      else:
+                          content = 'plugins {\n' + line + '}\n' + content
+                      with open(path, "w") as f:
+                          f.write(content)
+                      print("Updated", path)
+
+          # 2. Update app/build.gradle.kts or app/build.gradle
+          kts_path = "android/app/build.gradle.kts"
+          groovy_path = "android/app/build.gradle"
+
+          if os.path.exists(kts_path):
+              with open(kts_path, "r") as f:
+                  content = f.read()
+              if "com.google.gms.google-services" not in content:
+                  m = re.search(r"plugins\s*\{", content)
+                  if m:
+                      idx = m.end()
+                      content = content[:idx] + '\n    id("com.google.gms.google-services")\n' + content[idx:]
+                  else:
+                      content = 'plugins {\n    id("com.google.gms.google-services")\n}\n' + content
+                  with open(kts_path, "w") as f:
+                      f.write(content)
+                  print("Updated", kts_path)
+
+          if os.path.exists(groovy_path):
+              with open(groovy_path, "r") as f:
+                  content = f.read()
+              if "com.google.gms.google-services" not in content:
+                  content = content + "\napply plugin: 'com.google.gms.google-services'\n"
+                  with open(groovy_path, "w") as f:
+                      f.write(content)
+                  print("Updated", groovy_path)
+          PY
 
       - name: Build Release APK
         run: flutter build apk --release
