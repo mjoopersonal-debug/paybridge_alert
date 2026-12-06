@@ -232,7 +232,7 @@ class ReceiverScreen extends StatelessWidget {
             itemCount: docs.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
-              final data = docs[index].data();
+                            final data = docs[index].data() as Map<String, dynamic>? ?? {};
               final title = (data['title'] ?? 'PhonePe Alert').toString();
               final content = (data['content'] ?? '').toString();
 
