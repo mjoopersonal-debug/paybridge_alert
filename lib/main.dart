@@ -209,7 +209,7 @@ class ReceiverScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Receiver Mode - Payment Alerts')),
-      body: StreamBuilder<QuerySnapshot>>(
+      body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('payment_alerts')
             .orderBy('createdAt', descending: true)
