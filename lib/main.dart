@@ -6,12 +6,18 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  runApp(const PayBridgeApp());
+  String? initError;
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    initError = e.toString();
+  }
+  runApp(PayBridgeApp(initError: initError));
 }
 
 class PayBridgeApp extends StatelessWidget {
-  const PayBridgeApp({super.key});
+  final String? initError;
+  const PayBridgeApp({super.key, this.initError});
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +28,15 @@ class PayBridgeApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const ModeSelectorScreen(),
+      home: initError != null
+          ? Scaffold(
+              appBar: AppBar(title: const Text('Firebase Init Error')),
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(initError!),
+              ),
+            )
+          : const ModeSelectorScreen(),
     );
   }
 }
@@ -232,7 +246,7 @@ class ReceiverScreen extends StatelessWidget {
             itemCount: docs.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
-                            final data = docs[index].data() as Map<String, dynamic>? ?? {};
+              final data = docs[index].data() as Map<String, dynamic>? ?? {};
               final title = (data['title'] ?? 'PhonePe Alert').toString();
               final content = (data['content'] ?? '').toString();
 
