@@ -32,6 +32,9 @@ jobs:
         run: |
           rm -f pubspec.lock
           sed -i '/notification_listener_service/d' pubspec.yaml || true
+          if ! grep -q "shared_preferences:" pubspec.yaml; then
+            sed -i '/dependencies:/a \  shared_preferences: ^2.3.2' pubspec.yaml || true
+          fi
           flutter create --platforms=android .
           find android -name "MainActivity.java" -delete || true
           flutter clean
@@ -92,6 +95,7 @@ jobs:
           cat << 'EOF' > "$MANIFEST_DIR/AndroidManifest.xml"
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
               <application
                   android:label="PayBridge Alert"
@@ -142,6 +146,7 @@ jobs:
           package com.example.paybridge_alert
 
           import android.content.Intent
+          import android.content.pm.PackageManager
           import android.provider.Settings
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -171,6 +176,20 @@ jobs:
                                       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                       startActivity(intent)
                                       result.success(true)
+                                  }
+                                  "getInstalledApps" -> {
+                                      val pm = packageManager
+                                      val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                                      val list = packages.mapNotNull { appInfo ->
+                                          val launchIntent = pm.getLaunchIntentForPackage(appInfo.packageName)
+                                          if (launchIntent != null) {
+                                              mapOf(
+                                                  "packageName" to appInfo.packageName,
+                                                  "appName" to pm.getApplicationLabel(appInfo).toString()
+                                              )
+                                          } else null
+                                      }.sortedBy { (it["appName"] as String).lowercase() }
+                                      result.success(list)
                                   }
                                   else -> result.notImplemented()
                               }
