@@ -158,7 +158,7 @@ class _SenderScreenState extends State<SenderScreen> {
       packageName: 'com.phonepe.app',
       appName: 'PhonePe',
       enabled: true,
-      keyword: '',
+      keyword: 'Money received',
     ),
   ];
 
@@ -215,9 +215,8 @@ class _SenderScreenState extends State<SenderScreen> {
       final existingMap = {for (var a in _apps) a.packageName: a};
       final merged = <AppRuleConfig>[];
 
-      // Always keep PhonePe at top
       final phonePe = existingMap.remove('com.phonepe.app') ??
-          AppRuleConfig(packageName: 'com.phonepe.app', appName: 'PhonePe', enabled: true);
+          AppRuleConfig(packageName: 'com.phonepe.app', appName: 'PhonePe', enabled: true, keyword: 'Money received');
       merged.add(phonePe);
 
       for (final item in result) {
@@ -238,9 +237,7 @@ class _SenderScreenState extends State<SenderScreen> {
         setState(() => _apps = merged);
         await _saveConfig();
       }
-    } catch (_) {
-      // If native method isn't present yet, keep default/saved list
-    }
+    } catch (_) {}
   }
 
   Future<void> _openKeywordDialog(AppRuleConfig app) async {
@@ -258,7 +255,7 @@ class _SenderScreenState extends State<SenderScreen> {
             TextField(
               controller: ctrl,
               decoration: const InputDecoration(
-                hintText: 'ഉദാ: received, ₹, credited',
+                hintText: 'ഉദാ: Money received, ₹, credited',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -354,6 +351,73 @@ class _SenderScreenState extends State<SenderScreen> {
     }
   }
 
+  double? _extractAmount(String text) {
+    final match = RegExp(r'(?:₹|rs\.?|inr)\s*([0-9]+(?:\.[0-9]{1,2})?)', caseSensitive: false)
+        .firstMatch(text);
+    if (match != null) {
+      return double.tryParse(match.group(1) ?? '');
+    }
+    final fallback = RegExp(r'\b([0-9]+(?:\.[0-9]{1,2})?)\b').firstMatch(text);
+    if (fallback != null) {
+      return double.tryParse(fallback.group(1) ?? '');
+    }
+    return null;
+  }
+
+  Future<String> _tryAutoVerifyOrder(String title, String content) async {
+    final combined = '$title $content'.toLowerCase();
+    final amount = _extractAmount('$title $content');
+
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('orders')
+          .where('paymentVerified', isEqualTo: false)
+          .get();
+
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final status = (data['status'] ?? 'Pending').toString();
+        if (status == 'Delivered' || status == 'Invalid' || status == 'Cancelled') {
+          continue;
+        }
+
+        final orderTotal = (data['total'] is num)
+            ? (data['total'] as num).toDouble()
+            : double.tryParse((data['total'] ?? '').toString());
+
+        final amountMatches = (amount != null && orderTotal != null)
+            ? (amount - orderTotal).abs() < 0.01
+            : false;
+
+        if (!amountMatches) continue;
+
+        final payerName = (data['payerName'] ?? '').toString().trim().toLowerCase();
+        final custName = (data['name'] ?? '').toString().trim().toLowerCase();
+
+        bool nameMatches = true;
+        if (payerName.isNotEmpty) {
+          nameMatches = combined.contains(payerName);
+        } else if (custName.isNotEmpty) {
+          nameMatches = combined.contains(custName);
+        }
+
+        if (nameMatches) {
+          await doc.reference.update({
+            'paymentVerified': true,
+            'autoVerified': true,
+            'verifiedBy': 'PayBridge',
+            'verifiedAt': FieldValue.serverTimestamp(),
+          });
+          final pickupNo = (data['pickupNo'] ?? doc.id).toString();
+          return ' | Auto-Verified: $pickupNo';
+        }
+      }
+    } catch (e) {
+      return ' | Auto-Verify Err: $e';
+    }
+    return '';
+  }
+
   void _startListening() {
     _eventSub?.cancel();
     _eventSub = _eventChannel.receiveBroadcastStream().listen((rawEvent) async {
@@ -398,8 +462,10 @@ class _SenderScreenState extends State<SenderScreen> {
             'createdAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
 
+          final verifyInfo = await _tryAutoVerifyOrder(title, content);
+
           if (mounted) {
-            setState(() => _lastStatus = 'അയച്ചു [${matchedRule!.appName}]: $title — $content');
+            setState(() => _lastStatus = 'അയച്ചു [${matchedRule!.appName}]: $title — $content$verifyInfo');
           }
         } catch (e) {
           if (mounted) {
